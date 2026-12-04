@@ -7,6 +7,8 @@ const { AppError } = require('../middleware/errorHandler');
 // at all), so the lighter one takes over, with one extra try of its own.
 const MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-flash-lite-latest'];
 const REQUEST_TIMEOUT_MS = 30000;
+// Pause before asking the same model again, so a short demand spike can pass
+const SAME_MODEL_RETRY_DELAY_MS = 3000;
 
 // Slide types an LLM can meaningfully generate on its own - anything that needs a
 // real uploaded asset (image/video/pdf/pin-on-image) or an external URL (miro/
@@ -52,7 +54,7 @@ Each <slide> MUST have a "type" field set to one of exactly these values, and MU
 - "quiz": { "type": "quiz", "question": "string", "options": ["string", "string", ...], "correctOptionIndex": 0, "timeLimit": 30, "points": 1000 }  (2-6 options, correctOptionIndex is a 0-based index into options)
 - "word_cloud": { "type": "word_cloud", "question": "string", "maxWordsPerParticipant": 1-5 }
 - "open_ended": { "type": "open_ended", "question": "string" }
-- "scales": { "type": "scales", "question": "string", "minValue": number, "maxValue": number, "minLabel": "string", "maxLabel": "string" }  (minValue < maxValue)
+- "scales": { "type": "scales", "question": "string", "statements": ["string", ...], "minValue": number, "maxValue": number, "minLabel": "string", "maxLabel": "string" }  (minValue < maxValue; 2-5 short statements that participants each rate on the scale)
 - "ranking": { "type": "ranking", "question": "string", "items": ["string", "string", ...] }  (2-8 items)
 - "qna": { "type": "qna", "question": "string" }
 - "guess_number": { "type": "guess_number", "question": "string", "minValue": number, "maxValue": number, "correctAnswer": number }  (minValue < correctAnswer < maxValue)
@@ -83,7 +85,10 @@ async function generatePresentationOutline(prompt, slideCount) {
 
   const userPrompt = `Topic/goal: ${prompt}\nTarget slide count: ${slideCount}`;
 
-  for (const model of MODELS) {
+  for (const [attempt, model] of MODELS.entries()) {
+    if (model === MODELS[attempt - 1]) {
+      await new Promise((resolve) => setTimeout(resolve, SAME_MODEL_RETRY_DELAY_MS));
+    }
     try {
       const response = await ai.models.generateContent({
         model,
@@ -206,6 +211,9 @@ function normalizeSlide(raw) {
     }
 
     case 'scales': {
+      // The editor refuses to save a scales slide without a statement
+      const statements = sanitizeStringArray(raw.statements, 0, 10, 'Statement');
+      base.statements = statements.length ? statements : [question];
       let min = clampNumber(raw.minValue, 0, 100, 1);
       let max = clampNumber(raw.maxValue, 0, 100, 5);
       if (min >= max) { min = 1; max = 5; }
@@ -247,7 +255,9 @@ function normalizeSlide(raw) {
     }
 
     case 'text': {
-      base.textContent = typeof raw.textContent === 'string' ? raw.textContent.trim().slice(0, 1000) : '';
+      // The editor refuses to save a text slide without content
+      const content = typeof raw.textContent === 'string' ? raw.textContent.trim().slice(0, 1000) : '';
+      base.textContent = content || question;
       return base;
     }
 

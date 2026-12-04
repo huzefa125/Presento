@@ -28,6 +28,24 @@ describe('generatePresentationOutline', () => {
     await expect(generatePresentationOutline('seo', 3)).resolves.toMatchObject({ title: 'SEO' });
   });
 
+  it('fills in the fields the editor requires before saving', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      text: JSON.stringify({
+        slides: [
+          { type: 'scales', question: 'Rate us', statements: [' Easy to use ', 'Fast'] },
+          { type: 'scales', question: 'How confident are you?' },
+          { type: 'text', question: 'Welcome' },
+        ],
+      }),
+    });
+
+    const { slides } = await generatePresentationOutline('seo', 3);
+
+    expect(slides[0].statements).toEqual(['Easy to use', 'Fast']);
+    expect(slides[1].statements).toEqual(['How confident are you?']);
+    expect(slides[2].textContent).toBe('Welcome');
+  });
+
   it('throws a 503 once every attempt has failed', async () => {
     mockGenerateContent.mockRejectedValue(new Error('503'));
 

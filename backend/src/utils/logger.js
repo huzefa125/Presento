@@ -57,7 +57,9 @@ class Logger {
 
   static error(message, error = null) {
     if (currentLogLevel >= LOG_LEVELS.error) {
-      const errorMessage = error ? `${message}: ${error.message || error}` : message;
+      // Callers also pass plain data objects, which would print as [object Object]
+      const detail = error?.message || (typeof error === 'object' ? JSON.stringify(error) : error);
+      const errorMessage = error ? `${message}: ${detail}` : message;
       console.error(this.formatMessage('ERROR', errorMessage, colors.red));
       if (error && isDevelopment && error.stack) {
         console.error(colors.dim + error.stack + colors.reset);
