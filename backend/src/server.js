@@ -64,9 +64,29 @@ const getAllowedOrigins = () => {
 
 const allowedOrigins = getAllowedOrigins();
 
+// Shared by Express and Socket.IO so both accept exactly the same origins
+const checkOrigin = (origin, callback) => {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+
+    // Check if origin is in allowed list
+    if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+    }
+
+    // Default: allow localhost in development
+    if (process.env.NODE_ENV !== 'production' && origin.includes('localhost')) {
+        return callback(null, true);
+    }
+
+    // Log rejected origin for debugging
+    console.warn('CORS: Origin not allowed:', origin);
+    callback(new Error('Not allowed by CORS'));
+};
+
 const io = new Server(server, {
     cors: {
-        origin: allowedOrigins,
+        origin: checkOrigin,
         methods: ['GET', 'POST'],
         credentials: true
     }
@@ -75,31 +95,7 @@ const io = new Server(server, {
 const PORT = process.env.PORT || 4001;
 
 app.use(cors({
-    origin: (origin, callback) => {
-        // Allow requests with no origin (like mobile apps or curl requests)
-        if (!origin) return callback(null, true);
-        
-        // Check if origin is in allowed list
-        if (allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
-        
-        // In production, also explicitly check for both www and non-www versions
-        if (process.env.NODE_ENV === 'production') {
-            if (origin === 'https://www.inavora.com' || origin === 'https://inavora.com') {
-                return callback(null, true);
-            }
-        }
-        
-        // Default: allow localhost in development
-        if (process.env.NODE_ENV !== 'production' && origin.includes('localhost')) {
-            return callback(null, true);
-        }
-        
-        // Log rejected origin for debugging
-        console.warn('CORS: Origin not allowed:', origin);
-        callback(new Error('Not allowed by CORS'));
-    },
+    origin: checkOrigin,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']

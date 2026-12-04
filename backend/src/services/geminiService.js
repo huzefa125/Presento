@@ -1,8 +1,12 @@
 const { GoogleGenAI } = require('@google/genai');
 const crypto = require('crypto');
 const Logger = require('../utils/logger');
+const { AppError } = require('../middleware/errorHandler');
 
-const MODEL = 'gemini-flash-latest';
+// Tried in order. The primary model is regularly overloaded (503/504, or no reply
+// at all), so the lighter one takes over, with one extra try of its own.
+const MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-flash-lite-latest'];
+const REQUEST_TIMEOUT_MS = 30000;
 
 // Slide types an LLM can meaningfully generate on its own - anything that needs a
 // real uploaded asset (image/video/pdf/pin-on-image) or an external URL (miro/
@@ -74,30 +78,38 @@ Guidelines:
 async function generatePresentationOutline(prompt, slideCount) {
   const ai = getClient();
   if (!ai) {
-    throw new Error('AI generation is not configured on this server');
+    throw new AppError('AI generation is not configured on this server', 503, 'AI_UNAVAILABLE');
   }
 
   const userPrompt = `Topic/goal: ${prompt}\nTarget slide count: ${slideCount}`;
 
-  let response;
-  try {
-    response = await ai.models.generateContent({
-      model: MODEL,
-      contents: userPrompt,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        responseMimeType: 'application/json',
-        temperature: 0.8,
-        topP: 0.9,
-        maxOutputTokens: 8192,
-      },
-    });
-  } catch (error) {
-    Logger.error('Gemini generateContent error', error);
-    throw new Error('Failed to reach the AI service');
+  for (const model of MODELS) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+          temperature: 0.8,
+          topP: 0.9,
+          // Includes the model's thinking tokens, so leave headroom for 15 slides
+          maxOutputTokens: 16384,
+          // One attempt per model: the SDK's own retries would delay the fallback
+          httpOptions: { timeout: REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
+        },
+      });
+      return parseOutline(response?.text, slideCount);
+    } catch (error) {
+      Logger.error(`Gemini generation failed with ${model}`, error);
+    }
   }
 
-  const rawText = response?.text;
+  throw new AppError('The AI service is busy right now. Please try again in a minute.', 503, 'AI_UNAVAILABLE');
+}
+
+/** Turn the model's raw JSON text into { title, slides }, throwing if unusable. */
+function parseOutline(rawText, slideCount) {
   if (!rawText) {
     throw new Error('AI service returned an empty response');
   }
