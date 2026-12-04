@@ -29,8 +29,8 @@ const SuperAdminLayout = () => {
     { id: 'system', label: 'System', icon: Activity, path: '/super-admin/system' },
     { id: 'activity', label: 'Activity Logs', icon: List, path: '/super-admin/activity' },
     { id: 'settings', label: 'Settings', icon: Settings, path: '/super-admin/settings' },
-    { id: 'jobs', label: 'Job Postings', icon: Briefcase, path: '/super-admin/jobs' },
-    { id: 'applications', label: 'Applications', icon: FileText, path: '/super-admin/applications' }
+    { id: 'jobs', label: 'Job Postings', icon: Briefcase, path: '/super-admin/jobs', hidden: true },
+    { id: 'applications', label: 'Applications', icon: FileText, path: '/super-admin/applications', hidden: true }
   ];
 
   useEffect(() => {
@@ -122,7 +122,7 @@ const SuperAdminLayout = () => {
 
           {/* Navigation */}
           <nav className="flex-1 overflow-y-auto p-4 space-y-1 sidebar-scrollbar">
-            {navItems.map((item) => {
+            {navItems.filter((item) => !item.hidden).map((item) => {
               const Icon = item.icon;
               const isActive = currentPath === item.path ||
                 (item.path !== '/super-admin' && currentPath.startsWith(item.path));
